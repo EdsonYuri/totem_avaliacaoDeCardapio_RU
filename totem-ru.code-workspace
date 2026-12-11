@@ -1,0 +1,7 @@
+{
+  "folders": [
+    { "name": "firmware (ESP32)", "path": "firmware" },
+    { "name": "frontend (Next.js)", "path": "frontend" },
+    { "name": "backend (SQL)", "path": "backend" }
+  ]
+}
