@@ -180,36 +180,52 @@ export default function MetricasPage() {
 
   // Tabela detalhada
   const linhasTabela = useMemo(() => {
-    const diaSemanaDaData = dataFiltro
-      ? new Date(`${dataFiltro}T12:00:00`).getDay()
-      : null;
+    const agrupado = new Map<
+      string,
+      {
+        dataRaw: string;
+        dia: string;
+        turno: string;
+        prato: string;
+        Positivo: number;
+        Neutro: number;
+        Negativo: number;
+      }
+    >();
 
-    return cardapios
-      .filter((c) => {
-        const passaDia =
-          diaSemanaDaData === null || c.dia_semana === diaSemanaDaData;
-        const passaPrato =
-          pratoFiltro === 'todos' || c.nome_prato === pratoFiltro;
-        return passaDia && passaPrato;
-      })
-      .sort((a, b) => a.dia_semana - b.dia_semana)
-      .map((c) => {
-        const votosCard = votosFiltrados.filter(
-          (v) => v.cardapio_id === c.cardapio_id
-        );
-        const diaNome =
-          DIAS_SEMANA.find((d) => d.valor === c.dia_semana)?.nome ||
-          `Dia ${c.dia_semana}`;
-        return {
-          dia: diaNome,
-          turno: c.turno_label,
-          prato: c.nome_prato,
-          Positivo: votosCard.filter((v) => v.tipo === 'positivo').length,
-          Neutro: votosCard.filter((v) => v.tipo === 'neutro').length,
-          Negativo: votosCard.filter((v) => v.tipo === 'negativo').length,
-        };
-      });
-  }, [cardapios, votosFiltrados, dataFiltro, pratoFiltro]);
+    votosFiltrados.forEach((v) => {
+      const card = mapaCardapio.get(v.cardapio_id);
+      if (!card) return;
+
+      const chave = `${v.data_voto}_${v.cardapio_id}`;
+      if (!agrupado.has(chave)) {
+        const [ano, mes, diaNum] = v.data_voto.split('-');
+        const diaSemanaNome =
+          DIAS_SEMANA.find((d) => d.valor === card.dia_semana)?.nome || '';
+
+        agrupado.set(chave, {
+          dataRaw: v.data_voto,
+          dia: `${diaNum}/${mes}/${ano} (${diaSemanaNome})`,
+          turno: card.turno_label,
+          prato: card.nome_prato,
+          Positivo: 0,
+          Neutro: 0,
+          Negativo: 0,
+        });
+      }
+
+      const item = agrupado.get(chave)!;
+      if (v.tipo === 'positivo') item.Positivo++;
+      if (v.tipo === 'neutro') item.Neutro++;
+      if (v.tipo === 'negativo') item.Negativo++;
+    });
+
+
+    // Ordena da data mais recente para a mais antiga
+    return Array.from(agrupado.values()).sort((a, b) =>
+      b.dataRaw.localeCompare(a.dataRaw)
+    );
+  }, [votosFiltrados, mapaCardapio]);
 
   const totais = useMemo(() => {
     const pos = votosFiltrados.filter((v) => v.tipo === 'positivo').length;

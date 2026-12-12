@@ -149,3 +149,84 @@ where c.dia_semana = prog.dia_semana
 -- 3. Remove os pratos genéricos antigos (Desjejum 1..7, Almoço 1..7, Jantar 1..7)
 delete from pratos
 where nome ~ '^(Desjejum|Almoço|Jantar) [1-7]$';
+
+-- simulação avaliações
+
+-- 1. Limpa os votos anteriores para manter exatamente os 524 novos
+truncate table votos restart identity;
+
+-- 2. Gera exatamente 524 votos diversificados por perfil de prato e dia
+with datas as (
+  select
+    d::date as data_voto,
+    extract(dow from d)::int as dia_semana
+  from generate_series(date '2026-11-22', date '2026-12-11', interval '1 day') as d
+),
+slots as (
+  select
+    dt.data_voto,
+    c.id as cardapio_id,
+    c.turno,
+    p.nome as prato,
+    -- Define o peso de movimento de cada turno/dia
+    case
+      when dt.dia_semana in (0, 6) then 1
+      when c.turno = 'almoco' then 5
+      when c.turno = 'jantar' then 3
+      else 2
+    end as peso_movimento
+  from datas dt
+  join cardapio c on c.dia_semana = dt.dia_semana
+  join pratos p on p.id = c.prato_id
+),
+pool_ponderado as (
+  select
+    s.data_voto,
+    s.cardapio_id,
+    s.turno,
+    s.prato,
+    row_number() over (order by random()) as rn
+  from slots s
+  cross join lateral generate_series(1, s.peso_movimento * 4)
+),
+amostra_524 as (
+  select
+    data_voto,
+    cardapio_id,
+    turno,
+    prato,
+    random() as r
+  from pool_ponderado
+  where rn <= 524
+)
+insert into votos (cardapio_id, tipo, data_voto, created_at)
+select
+  cardapio_id,
+  case
+    -- Perfil 1: Favoritos do RU (~82% positivo, 11% neutro, 7% negativo)
+    when prato in ('Feijoada', 'Filé de frango ao molho de abacaxi', 'Cuscuz com verduras') then
+      case when r < 0.82 then 'positivo' when r < 0.93 then 'neutro' else 'negativo' end
+
+    -- Perfil 2: Boa aceitação (~64% positivo, 22% neutro, 14% negativo)
+    when prato in ('Cubos de frango ao molho mostarda', 'Filé suíno ao molho de tomate', 'Picadinho suíno ao molho barbecue', 'Bolo de ameixa') then
+      case when r < 0.64 then 'positivo' when r < 0.86 then 'neutro' else 'negativo' end
+
+    -- Perfil 3: Dividem opiniões (~42% positivo, 33% neutro, 25% negativo)
+    when prato in ('Filé à milanesa ao molho de tomate', 'Pão gratinado de frango', 'Isca de carne ao molho apimentado') then
+      case when r < 0.42 then 'positivo' when r < 0.75 then 'neutro' else 'negativo' end
+
+    -- Perfil 4: Mais rejeitados / vegetarianos (~25% positivo, 30% neutro, 45% negativo)
+    else
+      case when r < 0.25 then 'positivo' when r < 0.55 then 'neutro' else 'negativo' end
+  end as tipo,
+  data_voto,
+  (
+    data_voto::timestamp +
+    case turno
+      when 'desjejum' then interval '07 hours 10 minutes'
+      when 'almoco'   then interval '11 hours 50 minutes'
+      when 'jantar'   then interval '18 hours 10 minutes'
+    end +
+    (random() * interval '75 minutes')
+  ) at time zone 'America/Fortaleza' as created_at
+from amostra_524;
