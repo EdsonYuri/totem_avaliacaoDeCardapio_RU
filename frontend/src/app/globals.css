@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+:root {
+  --background: #e4e4e7; /* zinc-200 */
+  --foreground: #000000;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@layer base {
+  body {
+    @apply bg-zinc-200 text-black box-border;
+  }
+
+  table, td, th {
+    @apply border-collapse p-2 text-center border border-zinc-300;
+  }
+
+  tr:hover {
+    @apply bg-zinc-200 cursor-pointer transition-all;
+  }
+
+  input, select {
+    @apply border bg-zinc-200;
+  }
+
+  fieldset input {
+    @apply w-full;
+  }
+}
+
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
