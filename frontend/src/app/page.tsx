@@ -55,6 +55,7 @@ function TooltipRefeicao({ active, payload, label }: any) {
 export default function MetricasPage() {
   const [cardapios, setCardapios] = useState<CardapioViewItem[]>([]);
   const [votos, setVotos] = useState<VotoItem[]>([]);
+  const [pratos, setPratos] = useState<{ id: number; nome: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [dataFiltro, setDataFiltro] = useState<string>('');
@@ -62,13 +63,15 @@ export default function MetricasPage() {
 
   const fetchDados = async () => {
     setLoading(true);
-    const [resView, resVotos] = await Promise.all([
+    const [resView, resVotos, resPratos] = await Promise.all([
       supabase.from('vw_totem_ativo').select('*'),
       supabase.from('votos').select('*'),
+      supabase.from('pratos').select('id, nome'),
     ]);
 
     if (resView.data) setCardapios(resView.data);
     if (resVotos.data) setVotos(resVotos.data);
+    if (resPratos.data) setPratos(resPratos.data);
     setLoading(false);
   };
 
@@ -76,38 +79,49 @@ export default function MetricasPage() {
     fetchDados();
   }, []);
 
-  // Lista única de pratos cadastrados para o dropdown
-  const listaPratos = useMemo(() => {
-    const nomes = new Set(
-      cardapios
-        .map((c) => c.nome_prato)
-        .filter((nome) => nome && nome !== 'Não definido')
-    );
-    return Array.from(nomes).sort();
-  }, [cardapios]);
-
-  // Mapa rápido cardapio_id -> CardapioViewItem
   const mapaCardapio = useMemo(() => {
     const map = new Map<number, CardapioViewItem>();
     cardapios.forEach((c) => map.set(c.cardapio_id, c));
     return map;
   }, [cardapios]);
 
-  // Votos filtrados por data_voto (YYYY-MM-DD) e/ou nome_prato
+  const mapaPratos = useMemo(() => {
+    const map = new Map<number, string>();
+    pratos.forEach((p) => map.set(p.id, p.nome));
+    return map;
+  }, [pratos]);
+
+  // Resolve o nome real do prato registrado naquele voto
+  const getPratoDoVoto = (v: VotoItem): string => {
+    if (v.prato_id && mapaPratos.has(v.prato_id)) {
+      return mapaPratos.get(v.prato_id)!;
+    }
+    return mapaCardapio.get(v.cardapio_id)?.nome_prato || 'Não definido';
+  };
+
+  // Lista única de pratos para o dropdown
+  const listaPratos = useMemo(() => {
+    const nomes = new Set<string>();
+    pratos.forEach((p) => nomes.add(p.nome));
+    votos.forEach((v) => {
+      const nome = getPratoDoVoto(v);
+      if (nome && nome !== 'Não definido') nomes.add(nome);
+    });
+    return Array.from(nomes).sort();
+  }, [pratos, votos, mapaPratos, mapaCardapio]);
+
+  // Votos filtrados pela data exata e pelo prato real do voto
   const votosFiltrados = useMemo(() => {
     return votos.filter((v) => {
-      const card = mapaCardapio.get(v.cardapio_id);
-      if (!card) return false;
-
       const passaData = dataFiltro === '' || v.data_voto === dataFiltro;
       const passaPrato =
-        pratoFiltro === 'todos' || card.nome_prato === pratoFiltro;
+        pratoFiltro === 'todos' || getPratoDoVoto(v) === pratoFiltro;
 
       return passaData && passaPrato;
     });
-  }, [votos, mapaCardapio, dataFiltro, pratoFiltro]);
+  }, [votos, mapaCardapio, mapaPratos, dataFiltro, pratoFiltro]);
 
-  // Gráfico 1: As 3 Refeições (Desjejum, Almoço e Jantar) em um gráfico só
+  // Gráfico 1: As 3 Refeições juntas
   const dadosTresRefeicoes = useMemo(() => {
     const diaSemanaDaData = dataFiltro
       ? new Date(`${dataFiltro}T12:00:00`).getDay()
@@ -122,20 +136,16 @@ export default function MetricasPage() {
       let nomePrato = 'Não definido';
       if (pratoFiltro !== 'todos') {
         nomePrato = pratoFiltro;
+      } else if (votosTurno.length > 0) {
+        const pratosUnicos = Array.from(
+          new Set(votosTurno.map((v) => getPratoDoVoto(v)))
+        );
+        nomePrato = pratosUnicos.join(', ');
       } else if (diaSemanaDaData !== null) {
         const cardDia = cardapios.find(
           (c) => c.dia_semana === diaSemanaDaData && c.turno === t.slug
         );
-        nomePrato = cardDia?.nome_prato || 'Não definido';
-      } else if (votosTurno.length > 0) {
-        const pratosUnicos = Array.from(
-          new Set(
-            votosTurno
-              .map((v) => mapaCardapio.get(v.cardapio_id)?.nome_prato)
-              .filter(Boolean)
-          )
-        );
-        nomePrato = pratosUnicos.join(', ');
+        nomePrato = cardDia?.nome_prato || 'Sem votos no período';
       } else {
         nomePrato = 'Sem votos no período';
       }
@@ -148,7 +158,7 @@ export default function MetricasPage() {
         Negativo: votosTurno.filter((v) => v.tipo === 'negativo').length,
       };
     });
-  }, [votosFiltrados, mapaCardapio, cardapios, dataFiltro, pratoFiltro]);
+  }, [votosFiltrados, mapaCardapio, mapaPratos, cardapios, dataFiltro, pratoFiltro]);
 
   // Gráfico 2: Desempenho Geral por Prato
   const dadosPorPrato = useMemo(() => {
@@ -158,9 +168,7 @@ export default function MetricasPage() {
     > = {};
 
     votosFiltrados.forEach((v) => {
-      const card = mapaCardapio.get(v.cardapio_id);
-      if (!card) return;
-      const nome = card.nome_prato;
+      const nome = getPratoDoVoto(v);
 
       if (!agrupado[nome]) {
         agrupado[nome] = {
@@ -176,9 +184,9 @@ export default function MetricasPage() {
     });
 
     return Object.values(agrupado);
-  }, [votosFiltrados, mapaCardapio]);
+  }, [votosFiltrados, mapaCardapio, mapaPratos]);
 
-  // Tabela detalhada
+  // Tabela detalhada agrupada por data real e prato real
   const linhasTabela = useMemo(() => {
     const agrupado = new Map<
       string,
@@ -197,7 +205,9 @@ export default function MetricasPage() {
       const card = mapaCardapio.get(v.cardapio_id);
       if (!card) return;
 
-      const chave = `${v.data_voto}_${v.cardapio_id}`;
+      const nomePratoReal = getPratoDoVoto(v);
+      const chave = `${v.data_voto}_${v.cardapio_id}_${v.prato_id ?? 0}`;
+
       if (!agrupado.has(chave)) {
         const [ano, mes, diaNum] = v.data_voto.split('-');
         const diaSemanaNome =
@@ -207,7 +217,7 @@ export default function MetricasPage() {
           dataRaw: v.data_voto,
           dia: `${diaNum}/${mes}/${ano} (${diaSemanaNome})`,
           turno: card.turno_label,
-          prato: card.nome_prato,
+          prato: nomePratoReal,
           Positivo: 0,
           Neutro: 0,
           Negativo: 0,
@@ -220,12 +230,10 @@ export default function MetricasPage() {
       if (v.tipo === 'negativo') item.Negativo++;
     });
 
-
-    // Ordena da data mais recente para a mais antiga
     return Array.from(agrupado.values()).sort((a, b) =>
       b.dataRaw.localeCompare(a.dataRaw)
     );
-  }, [votosFiltrados, mapaCardapio]);
+  }, [votosFiltrados, mapaCardapio, mapaPratos]);
 
   const totais = useMemo(() => {
     const pos = votosFiltrados.filter((v) => v.tipo === 'positivo').length;

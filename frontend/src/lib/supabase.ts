@@ -24,8 +24,9 @@ export interface CardapioViewItem {
 export interface VotoItem {
   id: number;
   cardapio_id: number;
+  prato_id: number | null;
   tipo: 'positivo' | 'neutro' | 'negativo';
-  data_voto: string; // 'YYYY-MM-DD'
+  data_voto: string;
   created_at: string;
 }
 

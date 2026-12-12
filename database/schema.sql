@@ -150,6 +150,36 @@ where c.dia_semana = prog.dia_semana
 delete from pratos
 where nome ~ '^(Desjejum|Almoço|Jantar) [1-7]$';
 
+-- 1. Adiciona a coluna prato_id na tabela votos
+alter table votos
+add column if not exists prato_id bigint references pratos(id) on delete set null;
+
+-- 2. Preenche o prato_id dos votos que já existem no banco
+update votos v
+set prato_id = c.prato_id
+from cardapio c
+where v.cardapio_id = c.id
+  and v.prato_id is null;
+
+-- 3. Trigger para gravar automaticamente o prato_id do momento em cada novo voto do ESP32
+create or replace function fn_set_voto_prato_id()
+returns trigger as $$
+begin
+  if new.prato_id is null and new.cardapio_id is not null then
+    select prato_id into new.prato_id
+    from cardapio
+    where id = new.cardapio_id;
+  end if;
+  return new;
+end;
+$$ language plpgsql;
+
+drop trigger if exists trg_votos_set_prato on votos;
+create trigger trg_votos_set_prato
+before insert on votos
+for each row
+execute function fn_set_voto_prato_id();
+
 -- simulação avaliações
 
 -- 1. Limpa os votos anteriores para manter exatamente os 524 novos
